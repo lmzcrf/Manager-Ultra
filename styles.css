@@ -124,6 +124,8 @@ tbody tr:hover { background: #ffffff05; }
 .news-item .eyebrow { font-size: 9px; }
 .news-item h3 { margin: 6px 0 4px; }
 .news-item p { color: var(--muted); font-size: 11px; line-height: 1.5; margin: 0; }
+.interview-choice { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 9px; text-align: left; }
+.interview-choice small { color: var(--accent); white-space: nowrap; font-size: 9px; }
 .ledger-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid #ffffff0a; font-size: 11px; }
 .ledger-row strong { white-space: nowrap; }
 .positive { color: var(--accent); }
@@ -170,6 +172,8 @@ tbody tr:hover { background: #ffffff05; }
   .player-row { grid-template-columns: 34px minmax(0, 1fr) 40px 48px; gap: 8px; }
   .player-row .player-value, .player-row .player-action { display: none; }
   .player-row.show-actions { grid-template-columns: 34px minmax(0, 1fr) 40px 48px auto; }
+  .player-row.show-actions .player-action .actions-row { max-width: 120px; justify-content: flex-end; }
+  .player-row.show-actions .player-action .button { padding: 6px 7px; font-size: 9px; }
   .player-row.show-actions .player-action { display: block; }
   .player-row .player-fitness { display: none; }
   .form-grid { grid-template-columns: 1fr; }

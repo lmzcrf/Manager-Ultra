@@ -10,6 +10,15 @@ import { developSquad } from "./players.js";
 export const ROLES = ["Treinador", "Gerente", "Diretor de futebol", "Presidente"];
 export const DIFFICULTIES = ["Normal", "Dificil", "Lendaria"];
 
+function objectiveFor(club) {
+  const targetPosition = club.rating >= 75 ? 3 : club.rating >= 68 ? 5 : club.rating >= 62 ? 7 : 9;
+  return {
+    targetPosition,
+    reward: Math.round(club.reputation * 90000),
+    description: targetPosition <= 3 ? "Classificar entre os três primeiros" : `Terminar entre os ${targetPosition} primeiros`
+  };
+}
+
 export function newCareer(options = {}) {
   const clubs = createLeague(options.customClub || null);
   const clubId = options.customClub ? clubs.find(club => club.sourceId === options.customClub.sourceId)?.id || options.clubId : options.clubId;
@@ -36,7 +45,9 @@ export function newCareer(options = {}) {
     ledger: [],
     history: [],
     lastMatch: null,
-    trainingFocus: "Tecnico"
+    trainingFocus: "Tecnico",
+    boardObjective: objectiveFor(club),
+    pendingInterview: null
   };
   career.table = standings(career);
   return career;
@@ -44,6 +55,12 @@ export function newCareer(options = {}) {
 
 export function userClub(career) {
   return clubById(career, career.clubId);
+}
+
+export function migrateCareer(career) {
+  career.boardObjective ||= objectiveFor(userClub(career));
+  career.pendingInterview ??= null;
+  return career;
 }
 
 function quickResult(home, away) {
@@ -58,9 +75,20 @@ function wrapSeason(career) {
   const champion = table[0];
   career.history.unshift({ season: career.season, champion: champion?.club.name || "N/A", position: table.find(row => row.clubId === career.clubId)?.position || 0 });
   career.history = career.history.slice(0, 20);
+  const finalPosition = career.history[0].position;
+  const club = userClub(career);
+  if (finalPosition <= career.boardObjective.targetPosition) {
+    bookTransaction(club, career.boardObjective.reward, "Bonus por objetivo da diretoria", career);
+    club.boardConfidence = Math.min(100, (club.boardConfidence || 65) + 12);
+    career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: "Objetivo da diretoria cumprido", text: `O clube terminou em ${finalPosition}º e recebeu bônus de ${career.boardObjective.reward.toLocaleString("pt-BR")} R$.` });
+  } else {
+    club.boardConfidence = Math.max(0, (club.boardConfidence || 65) - 12);
+    career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: "Objetivo da diretoria não cumprido", text: `A diretoria esperava ${career.boardObjective.description}; o clube terminou em ${finalPosition}º.` });
+  }
   career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: `${champion?.club.name || "A liga"} e campeao`, text: `Temporada ${career.season} encerrada. Seu clube terminou em ${career.history[0].position}o lugar.` });
   career.season++;
   career.week = 1;
+  career.boardObjective = objectiveFor(club);
   for (const borrower of career.clubs) {
     const returning = borrower.players.filter(player => player.loan && player.loan.untilSeason <= career.season - 1);
     for (const player of returning) {
@@ -85,6 +113,7 @@ function wrapSeason(career) {
 }
 
 export function playNextMatch(career) {
+  if (career.pendingInterview) return { ok: false, reason: "Responda à entrevista coletiva antes de avançar para a próxima rodada." };
   const fixture = nextFixture(career);
   if (!fixture) return { ok: false, reason: "Nao ha partidas pendentes." };
   const home = clubById(career, fixture.homeId);
@@ -124,6 +153,7 @@ export function playNextMatch(career) {
     homeName: home.name, awayName: away.name, homeScore: result.homeScore, awayScore: result.awayScore,
     events: result.events, homeStrength: result.homeStrength, awayStrength: result.awayStrength
   };
+  career.pendingInterview = createInterview(career, result, home, away, isHome);
   career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: scoreText, text: `Rodada ${fixture.round}: ${user.name} enfrentou ${opponent.name}.` });
   career.news = career.news.slice(0, 40);
   career.table = standings(career);
@@ -134,6 +164,91 @@ export function playNextMatch(career) {
   if (seasonComplete(career)) wrapSeason(career);
   career.updatedAt = new Date().toISOString();
   return { ok: true, result: career.lastMatch };
+}
+
+function createInterview(career, result, home, away, isHome) {
+  const userScore = isHome ? result.homeScore : result.awayScore;
+  const opponentScore = isHome ? result.awayScore : result.homeScore;
+  const outcome = userScore > opponentScore ? "win" : userScore < opponentScore ? "loss" : "draw";
+  const opponent = isHome ? away : home;
+  const prompts = {
+    win: {
+      question: `Uma vitória importante contra ${opponent.name}. A quem você dedica o resultado?`,
+      options: [
+        { id: "squad", label: "O mérito é dos jogadores", squad: 5, board: 1 },
+        { id: "plan", label: "O plano tático funcionou", squad: 2, board: 3 },
+        { id: "humble", label: "Ainda há muito a melhorar", squad: 1, board: 2 }
+      ]
+    },
+    loss: {
+      question: `Depois do resultado contra ${opponent.name}, como você responde à pressão?`,
+      options: [
+        { id: "support", label: "Vou proteger e apoiar o elenco", squad: 6, board: 0 },
+        { id: "responsible", label: "Assumo a responsabilidade", squad: 2, board: 3 },
+        { id: "demand", label: "Exigirei uma reação imediata", squad: -4, board: -1 }
+      ]
+    },
+    draw: {
+      question: `O empate contra ${opponent.name} deixou lições. Qual é a sua leitura?`,
+      options: [
+        { id: "resilient", label: "A equipe mostrou personalidade", squad: 4, board: 1 },
+        { id: "improve", label: "Precisamos ser mais eficientes", squad: 1, board: 2 },
+        { id: "patience", label: "O projeto precisa de tempo", squad: 2, board: 0 }
+      ]
+    }
+  };
+  return { id: crypto.randomUUID(), week: career.week, outcome, question: prompts[outcome].question, options: prompts[outcome].options };
+}
+
+export function answerInterview(career, optionId) {
+  const interview = career.pendingInterview;
+  const option = interview?.options.find(item => item.id === optionId);
+  if (!interview || !option) return { ok: false, reason: "Esta entrevista já foi respondida ou não existe." };
+  const club = userClub(career);
+  for (const player of club.players) player.morale = Math.max(10, Math.min(100, player.morale + option.squad));
+  club.boardConfidence = Math.max(0, Math.min(100, (club.boardConfidence || 65) + option.board));
+  career.news.unshift({
+    id: crypto.randomUUID(), week: interview.week, title: "Entrevista coletiva",
+    text: `${option.label}. Moral do elenco ${option.squad >= 0 ? "+" : ""}${option.squad}; confiança da diretoria ${option.board >= 0 ? "+" : ""}${option.board}.`
+  });
+  career.pendingInterview = null;
+  return { ok: true, morale: option.squad, boardConfidence: club.boardConfidence };
+}
+
+export function renewPlayerContract(career, playerId) {
+  const club = userClub(career);
+  const player = club.players.find(item => item.id === playerId);
+  if (!player) return { ok: false, reason: "Jogador não encontrado no seu elenco." };
+  if (player.loan) return { ok: false, reason: "Contratos de atletas emprestados são negociados pelo clube de origem." };
+  if (player.contractYears > 2) return { ok: false, reason: "O contrato ainda não está perto do vencimento." };
+  const wage = Math.round(player.wage * (player.morale < 40 ? 1.3 : 1.18));
+  const bonus = wage * 4;
+  if (club.cash < bonus) return { ok: false, reason: `Saldo insuficiente para o bônus de assinatura de ${bonus.toLocaleString("pt-BR")} R$.` };
+  if (club.weeklyWages - player.wage + wage > club.cash * 0.22) return { ok: false, reason: "A nova folha salarial ultrapassaria o limite recomendado para o caixa." };
+  if (!bookTransaction(club, -bonus, `Bônus de renovação: ${player.name}`, career)) return { ok: false, reason: "Não foi possível registrar o bônus de assinatura." };
+  const previousWage = player.wage;
+  player.wage = wage;
+  player.contractYears = 3;
+  player.morale = Math.min(100, player.morale + 12);
+  player.lastContractMeeting = { season: career.season, week: career.week };
+  club.weeklyWages += wage - previousWage;
+  career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: "Contrato renovado", text: `${player.name} renovou até o fim da temporada ${career.season + 3}.` });
+  return { ok: true, player, wage, bonus };
+}
+
+export function talkToPlayer(career, playerId) {
+  const player = userClub(career).players.find(item => item.id === playerId);
+  if (!player) return { ok: false, reason: "Jogador não encontrado no seu elenco." };
+  if (player.morale >= 55) return { ok: false, reason: "Este jogador está satisfeito e não precisa de uma conversa agora." };
+  const last = player.lastMeeting;
+  if (last && last.season === career.season && career.week - last.week < 3) {
+    return { ok: false, reason: "A comissão já conversou com este atleta recentemente." };
+  }
+  const improvement = Math.min(18, 55 - player.morale);
+  player.morale += improvement;
+  player.lastMeeting = { season: career.season, week: career.week };
+  career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: "Conversa com jogador", text: `${player.name} conversou com a comissão e recuperou confiança.` });
+  return { ok: true, player, improvement };
 }
 
 export function updateTactics(career, patch) {

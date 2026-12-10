@@ -1,4 +1,4 @@
-import { newCareer, playNextMatch, trainCareer, updateTactics, userClub, signStaff } from "./career.js";
+import { newCareer, playNextMatch, trainCareer, updateTactics, userClub, signStaff, answerInterview, renewPlayerContract, talkToPlayer, migrateCareer } from "./career.js";
 import { setLineup } from "./tactics.js";
 import { sellPlayer, signPlayer, loanPlayer } from "./transfers.js";
 import { saveCareer, loadCareers, loadActiveCareer, selectCareer, removeCareer, careerExport, careerImport } from "./save-system.js";
@@ -71,6 +71,7 @@ async function handleAction(action, data = {}) {
       case "load-career":
         career = await selectCareer(data.id);
         if (!career) return showToast("Não foi possível abrir esta carreira.", "error");
+        migrateCareer(career);
         view = "home";
         render();
         return;
@@ -116,6 +117,24 @@ async function handleAction(action, data = {}) {
         await changed(`${result.player.name} chegou por empréstimo.`);
         return;
       }
+      case "renew-contract": {
+        const result = renewPlayerContract(career, data.id);
+        if (!result.ok) return showToast(result.reason, "error");
+        await changed(`Contrato renovado: ${result.player.name}, bônus ${result.bonus.toLocaleString("pt-BR")} R$.`);
+        return;
+      }
+      case "talk-player": {
+        const result = talkToPlayer(career, data.id);
+        if (!result.ok) return showToast(result.reason, "error");
+        await changed(`Conversa concluída: moral de ${result.player.name} +${result.improvement}.`);
+        return;
+      }
+      case "answer-interview": {
+        const result = answerInterview(career, data.id);
+        if (!result.ok) return showToast(result.reason, "error");
+        await changed("Entrevista respondida. O elenco e a diretoria reagiram.");
+        return;
+      }
       case "train":
         if (career.role === "Treinador" || career.role === "Gerente") {
           const result = trainCareer(career, career.trainingFocus);
@@ -152,6 +171,7 @@ async function handleAction(action, data = {}) {
       case "import-file": {
         if (!data.file) return;
         const imported = careerImport(await data.file.text());
+        migrateCareer(imported);
         await saveCareer(imported);
         await refreshSaves();
         career = imported;
@@ -219,6 +239,7 @@ async function start() {
   try {
     await refreshSaves();
     career = await loadActiveCareer();
+    if (career) migrateCareer(career);
     if (career && !career.clubs?.some(club => club.id === career.clubId)) {
       career = null;
       localStorage.removeItem("fmu-active-career");

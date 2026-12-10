@@ -12,7 +12,7 @@ const NAV_ITEMS = [
 ];
 const EXTRA_ITEMS = [
   ["transfers", "Mercado"], ["competition", "Competições"], ["finance", "Finanças"],
-  ["training", "Treinamento"], ["academy", "Base"], ["news", "Notícias"], ["history", "Histórico"]
+  ["training", "Treinamento"], ["academy", "Base"], ["press", "Imprensa"], ["news", "Notícias"], ["history", "Histórico"]
 ];
 const POSITION_NAMES = { GK: "GOL", CB: "ZAG", RB: "LD", LB: "LE", DM: "VOL", CM: "MC", AM: "MEI", RW: "PD", LW: "PE", ST: "ATA", RM: "MD", LM: "ME" };
 const CREST_EMOJI = ["⚽", "🛡️", "🔷", "⭐", "🦅", "🐺", "🔥", "🌊", "⚡", "🏆"];
@@ -20,6 +20,17 @@ const CREST_EMOJI = ["⚽", "🛡️", "🔷", "⭐", "🦅", "🐺", "🔥", "�
 function crest(club, size = "") {
   const index = Math.max(0, club.id.split("").reduce((sum, char) => sum + char.charCodeAt(0), 0)) % CREST_EMOJI.length;
   return `<span class="club-crest ${size}" style="--crest:${escapeHTML(club.color)}">${escapeHTML(club.crest || CREST_EMOJI[index])}</span>`;
+}
+
+function pressPage(career) {
+  const interview = career.pendingInterview;
+  if (!interview) {
+    return `${heading("Relações com a imprensa", "Sala de imprensa", "Responda às coletivas e acompanhe como suas palavras impactam o elenco e a diretoria.")}${panel("Sem entrevistas pendentes", `<div class="empty"><div class="empty-icon">🎙️</div><h3>Microfones desligados</h3><p class="subtle">Após a próxima partida, a imprensa fará perguntas sobre o resultado.</p></div>`)}`;
+  }
+  const club = clubById(career, career.clubId);
+  return `${heading("Entrevista pós-jogo", "Sala de imprensa", `Rodada ${interview.week} · ${escapeHTML(club.name)}`)}
+    <div class="grid grid-2">${panel("Pergunta dos jornalistas", `<div class="eyebrow">${interview.outcome === "win" ? "APÓS UMA VITÓRIA" : interview.outcome === "loss" ? "APÓS UMA DERROTA" : "APÓS UM EMPATE"}</div><h2 style="margin-top:10px;line-height:1.45">${escapeHTML(interview.question)}</h2><p class="subtle">Sua resposta afetará a moral de todo o elenco e a confiança da diretoria. Você precisa responder antes de avançar a rodada.</p>${interview.options.map(option => `<button class="button secondary full interview-choice" data-action="answer-interview" data-id="${escapeHTML(option.id)}"><span>${escapeHTML(option.label)}</span><small>Elenco ${option.squad >= 0 ? "+" : ""}${option.squad} · Diretoria ${option.board >= 0 ? "+" : ""}${option.board}</small></button>`).join("")}`)}
+      ${panel("Clima do clube", `<div class="ledger-row"><span>Moral média do elenco</span><strong>${Math.round(club.players.reduce((sum, player) => sum + player.morale, 0) / club.players.length)}%</strong></div><div class="ledger-row"><span>Confiança da diretoria</span><strong>${club.boardConfidence || 65}%</strong></div><div class="ledger-row"><span>Condição do plantel</span><strong>${Math.round(club.players.reduce((sum, player) => sum + player.fitness, 0) / club.players.length)}%</strong></div>`)}</div>`;
 }
 
 function heading(kicker, title, description = "") {
@@ -72,15 +83,18 @@ function nav(selected) {
   return NAV_ITEMS.map(([id, icon, label]) => `<button class="nav-item ${selected === id ? "active" : ""}" data-view="${id}" aria-label="${label}"><span class="nav-icon">${icon}</span><span>${label}</span></button>`).join("");
 }
 
-function quickNav(selected) {
-  return `<div class="tabs extra-nav" aria-label="Outras áreas">${EXTRA_ITEMS.map(([id, label]) => `<button class="tab-button ${selected === id ? "active" : ""}" data-view="${id}">${label}</button>`).join("")}</div>`;
+function quickNav(selected, career) {
+  return `<div class="tabs extra-nav" aria-label="Outras áreas">${EXTRA_ITEMS.map(([id, label]) => {
+    const labelText = id === "press" && career.pendingInterview ? "Imprensa · 1" : label;
+    return `<button class="tab-button ${selected === id ? "active" : ""}" data-view="${id}">${labelText}</button>`;
+  }).join("")}</div>`;
 }
 
 function playerRow(player, action = "") {
   const condition = player.fitness >= 75 ? "green" : player.fitness >= 50 ? "gold" : "red";
   return `<div class="player-row show-actions">
     <span class="player-number">${escapeHTML(POSITION_NAMES[player.position] || player.position)}</span>
-    <span><span class="player-name">${escapeHTML(player.name)}</span><small class="player-meta">${player.age} anos · ${escapeHTML(player.nationality)} · ${escapeHTML(player.personality)}</small></span>
+    <span><span class="player-name">${escapeHTML(player.name)}</span><small class="player-meta">${player.age} anos · ${escapeHTML(player.nationality)} · ${escapeHTML(player.personality)} · ${player.stats.apps} jogos / ${player.stats.goals} gols</small></span>
     <span class="rating">${player.overall}</span><span class="pill ${condition} player-fitness">${player.fitness}%</span>
     ${player.value != null ? `<span class="player-value subtle">${formatMoney(player.value)}</span>` : ""}
     ${action ? `<span class="player-action">${action}</span>` : ""}
@@ -111,24 +125,32 @@ function dashboard(career) {
   const fixture = nextFixture(career);
   const position = standings(career).find(row => row.clubId === club.id)?.position || "–";
   const average = squadAverage(club);
+  const objective = career.boardObjective || { targetPosition: 7, reward: 0, description: "Manter a equipe competitiva" };
   const featured = `<section class="hero-card"><div class="eyebrow">Temporada ${career.season} · Rodada ${Math.min(career.week, 18)} · ${escapeHTML(career.league)}</div>
     <div class="club-line" style="margin-top:12px">${crest(club)}<div><div class="hero-title">${escapeHTML(club.name)}</div><div class="hero-meta">${escapeHTML(club.city)} · ${escapeHTML(club.stadium)}</div></div></div>
     <div class="hero-actions"><button class="button" data-action="${fixture ? "play-match" : "new-season"}">${fixture ? "Jogar próxima partida" : "Temporada concluída"} <span>→</span></button><button class="button secondary" data-view="tactics">Ver tática</button></div>
   </section>`;
   const fixtureCard = fixture
-    ? `<div>${fixtureLine(career, fixture, true)}<div class="subtle">A partida será disputada no estádio do ${clubById(career, fixture.homeId).name}.</div><button class="button full" style="margin-top:14px" data-action="play-match">Preparar para a partida</button></div>`
+    ? `<div>${fixtureLine(career, fixture, true)}<div class="subtle">A partida será disputada no estádio do ${clubById(career, fixture.homeId).name}.</div><button class="button full" style="margin-top:14px" data-action="play-match" ${career.pendingInterview ? "disabled" : ""}>${career.pendingInterview ? "Responda à entrevista primeiro" : "Preparar para a partida"}</button></div>`
     : `<div class="empty"><div class="empty-icon">🏆</div><h3>Temporada encerrada</h3><p class="subtle">A nova temporada começará automaticamente após o último resultado.</p></div>`;
   const news = career.news.slice(0, 3).map(item => `<div class="news-item"><div class="eyebrow">Rodada ${item.week}</div><h3>${escapeHTML(item.title)}</h3><p>${escapeHTML(item.text)}</p></div>`).join("") || `<p class="subtle">Nenhuma notícia por enquanto.</p>`;
   return `${heading("Painel do clube", "Bom dia, comandante", `Seu cargo: ${career.role} · Dificuldade ${career.difficulty}`)}
     ${featured}
     <div class="stat-grid" style="margin:14px 0"><div class="stat-card"><span class="label">Posição</span><strong class="value">#${position}</strong><span class="subtle">na liga</span></div><div class="stat-card"><span class="label">Força do elenco</span><strong class="value">${average}</strong><span class="subtle">overall médio</span></div><div class="stat-card"><span class="label">Saldo</span><strong class="value" style="font-size:18px">${formatMoney(club.cash)}</strong><span class="subtle">disponível</span></div><div class="stat-card"><span class="label">Moral diretoria</span><strong class="value">${club.boardConfidence || 65}%</strong><span class="subtle">confiança</span></div></div>
-    <div class="grid dashboard-grid"><div class="grid">${panel("Próximo compromisso", fixtureCard)}${panel("Notícias do clube", news)}</div><div class="grid">${panel("Classificação", standingsTable(career, 6))}${panel("Próximos jogos", upcomingFixtures(career, 3).map(item => fixtureLine(career, item)).join("") || `<p class="subtle">Não há jogos futuros.</p>`)}</div></div>`;
+    <div class="grid dashboard-grid"><div class="grid">${panel("Próximo compromisso", fixtureCard)}${career.pendingInterview ? panel("A imprensa quer falar com você", `<p class="subtle">${escapeHTML(career.pendingInterview.question)}</p><button class="button full" data-view="press">Responder entrevista →</button>`) : ""}${panel("Notícias do clube", news)}</div><div class="grid">${panel("Meta da diretoria", `<div class="eyebrow">OBJETIVO DA TEMPORADA</div><h3 style="margin-top:8px">${escapeHTML(objective.description)}</h3><div class="ledger-row"><span>Premiação por meta</span><strong class="positive">${formatMoney(objective.reward)}</strong></div><div class="ledger-row"><span>Confiança atual</span><strong>${club.boardConfidence || 65}%</strong></div>`)}${panel("Classificação", standingsTable(career, 6))}${panel("Próximos jogos", upcomingFixtures(career, 3).map(item => fixtureLine(career, item)).join("") || `<p class="subtle">Não há jogos futuros.</p>`)}</div></div>`;
 }
 
 function squadPage(career) {
   const club = clubById(career, career.clubId);
   const players = [...club.players].sort((a, b) => b.overall - a.overall);
-  const list = players.map(player => playerRow(player, `<button class="button danger small" data-action="sell-player" data-id="${escapeHTML(player.id)}">Vender</button>`)).join("");
+  const list = players.map(player => {
+    const actions = [
+      player.contractYears <= 2 && !player.loan ? `<button class="button secondary small" data-action="renew-contract" data-id="${escapeHTML(player.id)}">Renovar · ${player.contractYears}a</button>` : "",
+      player.morale < 55 ? `<button class="button secondary small" data-action="talk-player" data-id="${escapeHTML(player.id)}">Conversar · ${player.morale}%</button>` : "",
+      `<button class="button danger small" data-action="sell-player" data-id="${escapeHTML(player.id)}">Vender</button>`
+    ].filter(Boolean).join("");
+    return playerRow(player, `<div class="actions-row">${actions}</div>`);
+  }).join("");
   return `${heading("Gestão do plantel", "Elenco principal", `${club.players.length} jogadores · folha semanal ${formatMoney(club.weeklyWages)}`)}
     <div class="grid grid-2 mobile-two" style="margin-bottom:14px"><div class="stat-card"><span class="label">Idade média</span><strong class="value">${(club.players.reduce((sum, p) => sum + p.age, 0) / club.players.length).toFixed(1)}</strong><span class="subtle">anos</span></div><div class="stat-card"><span class="label">Valor do elenco</span><strong class="value">${formatMoney(club.players.reduce((sum, p) => sum + p.value, 0))}</strong><span class="subtle">estimativa de mercado</span></div></div>
     ${panel("Jogadores", `<div class="player-row subtle" style="font-size:9px"><span></span><span>JOGADOR</span><span>OVR</span><span>COND.</span><span>VALOR</span><span></span></div>${list}`)}`;
@@ -171,13 +193,13 @@ function matchPage(career, speed) {
   const away = clubById(career, match.awayId);
   const speedOptions = [["1", "1×"], ["2", "2×"], ["4", "4×"]];
   const commentary = (match.events || []).filter(event => ["goal", "save", "shot", "pass", "foul"].includes(event.type)).map(event => `<div class="commentary-item ${event.type === "goal" ? "goal" : ""}" data-comment-event="${event.minute}"><span class="commentary-minute">${event.minute}'</span><p style="margin:0">${escapeHTML(event.description)}</p></div>`).join("");
-  const future = fixture ? `${fixtureLine(career, fixture, true)}<button class="button full" data-action="play-match" style="margin-top:10px">Próxima partida →</button>` : `<p class="subtle">Temporada concluída.</p>`;
+  const future = fixture ? `${fixtureLine(career, fixture, true)}<button class="button full" data-action="play-match" style="margin-top:10px" ${career.pendingInterview ? "disabled" : ""}>${career.pendingInterview ? "Responda à coletiva antes de avançar" : "Próxima partida →"}</button>` : `<p class="subtle">Temporada concluída.</p>`;
   return `${heading("Melhores momentos", "Centro de partidas", `Rodada ${match.week} · ${career.league}`)}
     <div class="grid grid-2"><div class="grid">${panel("Placar final", `<div class="fixture-card" style="padding:10px 0 20px"><div class="fixture-team">${crest(home)}<span>${escapeHTML(home.name)}</span></div><strong class="fixture-score" style="font-size:25px">${match.homeScore} – ${match.awayScore}</strong><div class="fixture-team away"><span>${escapeHTML(away.name)}</span>${crest(away)}</div></div>
       <canvas id="match-canvas" class="field" width="720" height="400" aria-label="Animação de melhores momentos da partida"></canvas>
       <div class="actions-row">${speedOptions.map(([value, label]) => `<button class="tab-button ${String(speed) === value ? "active" : ""}" data-action="speed" data-value="${value}">${label}</button>`).join("")}<button class="tab-button" data-action="replay">↻ Rever</button></div>
       <div class="commentary" id="commentary">${commentary || `<p class="subtle">Partida sem eventos destacados.</p>`}</div>`)}
-      <div class="grid">${panel("Próximo compromisso", future)}${panel("Força da equipe", `<div class="ledger-row"><span>${escapeHTML(home.name)}</span><strong>${Math.round(match.homeStrength || 0)} OVR</strong></div><div class="ledger-row"><span>${escapeHTML(away.name)}</span><strong>${Math.round(match.awayStrength || 0)} OVR</strong></div><p class="subtle" style="margin:12px 0 0">Fadiga, confiança, mando de campo e tática influenciam o jogo. Surpresas também acontecem.</p>`)}</div></div>`;
+      <div class="grid">${career.pendingInterview ? panel("A coletiva pós-jogo", `<p class="subtle">${escapeHTML(career.pendingInterview.question)}</p><button class="button full" data-view="press">Responder à imprensa →</button>`) : ""}${panel("Próximo compromisso", future)}${panel("Força da equipe", `<div class="ledger-row"><span>${escapeHTML(home.name)}</span><strong>${Math.round(match.homeStrength || 0)} OVR</strong></div><div class="ledger-row"><span>${escapeHTML(away.name)}</span><strong>${Math.round(match.awayStrength || 0)} OVR</strong></div><p class="subtle" style="margin:12px 0 0">Fadiga, confiança, mando de campo e tática influenciam o jogo. Surpresas também acontecem.</p>`)}</div></div>`;
 }
 
 function marketPage(career) {
@@ -192,7 +214,8 @@ function marketPage(career) {
 function competitionPage(career) {
   const fixtures = career.fixtures.filter(fixture => fixture.round === career.week || fixture.round === career.week - 1).slice(0, 18);
   return `${heading("Liga nacional", "Competições", `${career.league} · Temporada ${career.season} · ${career.fixtures.filter(fixture => fixture.played).length}/${career.fixtures.length} partidas realizadas`)}
-    ${panel("Classificação", standingsTable(career))}
+    ${panel("Meta da diretoria", `<h3>${escapeHTML(career.boardObjective?.description || "Meta ainda não definida")}</h3><p class="subtle">Termine na posição ${career.boardObjective?.targetPosition || "–"} ou melhor para receber ${formatMoney(career.boardObjective?.reward || 0)} e elevar a confiança da diretoria.</p>`)}
+    <div style="margin-top:14px">${panel("Classificação", standingsTable(career))}</div>
     <div class="grid grid-2" style="margin-top:14px">${panel("Resultados recentes", fixtures.filter(fixture => fixture.played).map(fixture => fixtureLine(career, fixture)).join("") || `<p class="subtle">Os resultados aparecerão após a primeira rodada.</p>`)}${panel("Próximas rodadas", upcomingFixtures(career, 6).map(fixture => fixtureLine(career, fixture)).join("") || `<p class="subtle">Temporada concluída.</p>`)}</div>`;
 }
 
@@ -268,9 +291,10 @@ export function renderApplication({ career, view = "home", saves = [], speed = 1
     matches: () => matchPage(career, speed), club: () => clubPage(career, saves),
     transfers: () => marketPage(career), competition: () => competitionPage(career),
     finance: () => financePage(career), training: () => trainingPage(career),
-    academy: () => academyPage(career), news: () => newsPage(career), history: () => historyPage(career)
+    academy: () => academyPage(career), press: () => pressPage(career),
+    news: () => newsPage(career), history: () => historyPage(career)
   };
-  app.innerHTML = `${quickNav(view)}${(screens[view] || screens.home)()}`;
+  app.innerHTML = `${quickNav(view, career)}${(screens[view] || screens.home)()}`;
   if (view === "matches" && career.lastMatch) animateMatch(career.lastMatch, speed);
 }
 

@@ -21,6 +21,7 @@ Run the gameplay and season integration tests with `npm test`.
 - Play scheduled fixtures in a Canvas 2D highlight simulation; results update league standings, player statistics, morale, fatigue and club finances.
 - Buy and sell players with affordability and squad ownership checks.
 - Train players, review club finances and follow season news.
+- Handle post-match press conferences, player morale conversations, contract renewals with signing costs, and board objectives with season-end bonuses or confidence penalties.
 - Save automatically, create multiple career slots, export/import saves, and continue after reload.
 - Installable/offline-capable PWA shell.
 

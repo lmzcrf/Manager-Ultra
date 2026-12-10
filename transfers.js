@@ -32,6 +32,7 @@ export function sellPlayer(career, playerId) {
   if (!club || club.players.length <= 16) return { ok: false, reason: "Mantenha pelo menos 16 jogadores no elenco." };
   const player = club.players.find(item => item.id === playerId);
   if (!player) return { ok: false, reason: "Jogador nao encontrado." };
+  if (player.loan) return { ok: false, reason: "Um jogador emprestado não pode ser revendido." };
   const fee = Math.round(player.value * 0.82);
   const buyers = career.clubs
     .filter(candidate => candidate.id !== club.id && candidate.players.length < 35 && candidate.cash >= fee
