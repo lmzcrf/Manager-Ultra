@@ -1,4 +1,4 @@
-const CACHE = "fmu-shell-v1";
+const CACHE = "fmu-shell-v2";
 const ASSETS = [
   "./", "./index.html", "./styles.css", "./app.js", "./interface.js",
   "./career.js", "./clubs.js", "./players.js", "./tactics.js", "./match-engine.js",

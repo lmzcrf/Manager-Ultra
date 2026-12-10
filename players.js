@@ -9,14 +9,17 @@ function seeded(seed, index) {
 }
 
 export function playerOverall(player) {
+  if (player.position === "GK") {
+    const goalkeeper = ["goalkeeping", "reflexes", "positioning", "handling", "passing"];
+    const weights = [0.34, 0.24, 0.2, 0.14, 0.08];
+    return Math.round(goalkeeper.reduce((total, key, index) => total + (player[key] || 0) * weights[index], 0));
+  }
   const keys = ["pace", "shooting", "passing", "dribbling", "defending", "physical"];
-  const weights = player.position === "GK"
-    ? [0.05, 0, 0.1, 0.05, 0.2, 0.2]
-    : player.position === "ST"
-      ? [0.2, 0.28, 0.12, 0.18, 0.02, 0.12]
-      : ["CB", "LB", "RB", "DM"].includes(player.position)
-        ? [0.12, 0.05, 0.14, 0.08, 0.34, 0.19]
-        : [0.16, 0.13, 0.24, 0.2, 0.09, 0.1];
+  const weights = player.position === "ST"
+    ? [0.2, 0.28, 0.12, 0.18, 0.02, 0.12]
+    : ["CB", "LB", "RB", "DM"].includes(player.position)
+      ? [0.12, 0.05, 0.14, 0.08, 0.34, 0.19]
+      : [0.16, 0.13, 0.24, 0.2, 0.09, 0.1];
   const sum = keys.reduce((total, key, index) => total + (player[key] || 0) * weights[index], 0);
   return Math.round(sum / weights.reduce((a, b) => a + b, 0));
 }
@@ -39,6 +42,10 @@ export function createPlayer(clubId, index, level = 62, youth = false) {
     dribbling: Math.round(base + (seeded(seed, 10) - 0.5) * 18),
     defending: Math.round(base + (seeded(seed, 11) - 0.5) * 18),
     physical: Math.round(base + (seeded(seed, 12) - 0.5) * 18),
+    goalkeeping: position === "GK" ? Math.round(base + (seeded(seed, 16) - 0.5) * 16) : 25,
+    reflexes: position === "GK" ? Math.round(base + (seeded(seed, 17) - 0.5) * 18) : 25,
+    positioning: position === "GK" ? Math.round(base + (seeded(seed, 18) - 0.5) * 16) : 25,
+    handling: position === "GK" ? Math.round(base + (seeded(seed, 19) - 0.5) * 18) : 25,
     potential: Math.min(96, Math.round(base + (youth ? 15 : 5 + seeded(seed, 13) * 14))),
     morale: 65,
     confidence: 60,
@@ -49,7 +56,7 @@ export function createPlayer(clubId, index, level = 62, youth = false) {
     contractYears: 2 + Math.floor(seeded(seed, 14) * 4),
     personality: ["Profissional", "Ambicioso", "Leal", "Temperamental"][Math.floor(seeded(seed, 15) * 4)],
     traits: [position === "ST" ? "Atacante móvel" : position === "GK" ? "Goleiro ágil" : "Trabalhador"],
-    stats: { apps: 0, goals: 0, assists: 0, cleanSheets: 0, rating: 6.5 }
+    stats: { apps: 0, goals: 0, assists: 0, cleanSheets: 0, saves: 0, shots: 0, shotsOnTarget: 0, minutes: 0, yellowCards: 0, redCards: 0, tackles: 0, rating: 6.5 }
   };
   player.overall = playerOverall(player);
   return player;
@@ -60,7 +67,9 @@ export function developSquad(club) {
   for (const player of players) {
     const growth = player.age < 23 && player.overall < player.potential ? 1 : player.age > 31 ? -1 : 0;
     if (growth) {
-      for (const key of ["pace", "shooting", "passing", "dribbling", "defending", "physical"]) {
+      const skills = ["pace", "shooting", "passing", "dribbling", "defending", "physical"];
+      if (player.position === "GK") skills.push("goalkeeping", "reflexes", "positioning", "handling");
+      for (const key of skills) {
         if (growth > 0 && player[key] < player.potential) player[key] += 1;
         if (growth < 0 && player[key] > 35) player[key] -= 1;
       }

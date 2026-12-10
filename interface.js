@@ -192,14 +192,25 @@ function matchPage(career, speed) {
   const home = clubById(career, match.homeId);
   const away = clubById(career, match.awayId);
   const speedOptions = [["1", "1×"], ["2", "2×"], ["4", "4×"]];
-  const commentary = (match.events || []).filter(event => ["goal", "save", "shot", "pass", "foul"].includes(event.type)).map(event => `<div class="commentary-item ${event.type === "goal" ? "goal" : ""}" data-comment-event="${event.minute}"><span class="commentary-minute">${event.minute}'</span><p style="margin:0">${escapeHTML(event.description)}</p></div>`).join("");
+  const commentary = (match.events || []).filter(event => ["goal", "save", "shot", "yellow", "red", "corner", "offside", "substitution", "foul", "tackle"].includes(event.type)).map(event => `<div class="commentary-item ${event.type === "goal" ? "goal" : event.type === "yellow" || event.type === "red" ? "card" : ""}" data-comment-event="${event.minute}"><span class="commentary-minute">${event.minute}'</span><p style="margin:0">${escapeHTML(event.description)}</p></div>`).join("");
+  const homeStats = match.stats?.home;
+  const awayStats = match.stats?.away;
+  const gameStats = homeStats && awayStats ? [
+    ["Posse", `${homeStats.possession}%`, `${awayStats.possession}%`],
+    ["Finalizações", homeStats.shots, awayStats.shots],
+    ["No alvo", homeStats.shotsOnTarget, awayStats.shotsOnTarget],
+    ["Gols esperados (xG)", homeStats.xG.toFixed(2), awayStats.xG.toFixed(2)],
+    ["Escanteios", homeStats.corners, awayStats.corners],
+    ["Faltas", homeStats.fouls, awayStats.fouls],
+    ["Cartões", `${homeStats.yellowCards} 🟨 ${homeStats.redCards} 🟥`, `${awayStats.yellowCards} 🟨 ${awayStats.redCards} 🟥`]
+  ].map(([label, homeValue, awayValue]) => `<div class="match-stat"><span>${escapeHTML(label)}</span><strong>${homeValue}</strong><strong>${awayValue}</strong></div>`).join("") : `<p class="subtle">Estatísticas detalhadas não estão disponíveis para este resultado salvo.</p>`;
   const future = fixture ? `${fixtureLine(career, fixture, true)}<button class="button full" data-action="play-match" style="margin-top:10px" ${career.pendingInterview ? "disabled" : ""}>${career.pendingInterview ? "Responda à coletiva antes de avançar" : "Próxima partida →"}</button>` : `<p class="subtle">Temporada concluída.</p>`;
   return `${heading("Melhores momentos", "Centro de partidas", `Rodada ${match.week} · ${career.league}`)}
     <div class="grid grid-2"><div class="grid">${panel("Placar final", `<div class="fixture-card" style="padding:10px 0 20px"><div class="fixture-team">${crest(home)}<span>${escapeHTML(home.name)}</span></div><strong class="fixture-score" style="font-size:25px">${match.homeScore} – ${match.awayScore}</strong><div class="fixture-team away"><span>${escapeHTML(away.name)}</span>${crest(away)}</div></div>
       <canvas id="match-canvas" class="field" width="720" height="400" aria-label="Animação de melhores momentos da partida"></canvas>
       <div class="actions-row">${speedOptions.map(([value, label]) => `<button class="tab-button ${String(speed) === value ? "active" : ""}" data-action="speed" data-value="${value}">${label}</button>`).join("")}<button class="tab-button" data-action="replay">↻ Rever</button></div>
       <div class="commentary" id="commentary">${commentary || `<p class="subtle">Partida sem eventos destacados.</p>`}</div>`)}
-      <div class="grid">${career.pendingInterview ? panel("A coletiva pós-jogo", `<p class="subtle">${escapeHTML(career.pendingInterview.question)}</p><button class="button full" data-view="press">Responder à imprensa →</button>`) : ""}${panel("Próximo compromisso", future)}${panel("Força da equipe", `<div class="ledger-row"><span>${escapeHTML(home.name)}</span><strong>${Math.round(match.homeStrength || 0)} OVR</strong></div><div class="ledger-row"><span>${escapeHTML(away.name)}</span><strong>${Math.round(match.awayStrength || 0)} OVR</strong></div><p class="subtle" style="margin:12px 0 0">Fadiga, confiança, mando de campo e tática influenciam o jogo. Surpresas também acontecem.</p>`)}</div></div>`;
+      <div class="grid">${panel("Estatísticas", `<div class="match-stat match-stat-heading"><span></span><strong>${escapeHTML(home.name)}</strong><strong>${escapeHTML(away.name)}</strong></div>${gameStats}`)}${career.pendingInterview ? panel("A coletiva pós-jogo", `<p class="subtle">${escapeHTML(career.pendingInterview.question)}</p><button class="button full" data-view="press">Responder à imprensa →</button>`) : ""}${panel("Próximo compromisso", future)}${panel("Força da equipe", `<div class="ledger-row"><span>${escapeHTML(home.name)}</span><strong>${Math.round(match.homeStrength || 0)} OVR</strong></div><div class="ledger-row"><span>${escapeHTML(away.name)}</span><strong>${Math.round(match.awayStrength || 0)} OVR</strong></div><p class="subtle" style="margin:12px 0 0">Fadiga, moral, finalização, goleiro, tática e mando influenciam as chances. Surpresas também acontecem.</p>`)}</div></div>`;
 }
 
 function marketPage(career) {
@@ -304,7 +315,7 @@ function animateMatch(match, speed = 1) {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-  const events = (match.events || []).filter(event => ["goal", "save", "shot", "pass", "foul"].includes(event.type));
+  const events = (match.events || []).filter(event => ["goal", "save", "shot", "yellow", "red", "corner", "offside", "substitution", "tackle"].includes(event.type));
   const token = ++animationToken;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const width = 720;

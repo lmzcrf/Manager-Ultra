@@ -60,14 +60,22 @@ export function userClub(career) {
 export function migrateCareer(career) {
   career.boardObjective ||= objectiveFor(userClub(career));
   career.pendingInterview ??= null;
+  for (const club of career.clubs) {
+    for (const player of club.players) {
+      if (player.position === "GK") {
+        const base = player.overall || player.defending || 55;
+        player.goalkeeping ??= base;
+        player.reflexes ??= base;
+        player.positioning ??= base;
+        player.handling ??= base;
+      }
+      player.stats ||= {};
+      for (const [key, value] of Object.entries({ saves: 0, shots: 0, shotsOnTarget: 0, minutes: 0, yellowCards: 0, redCards: 0, tackles: 0 })) {
+        player.stats[key] ??= value;
+      }
+    }
+  }
   return career;
-}
-
-function quickResult(home, away) {
-  const skillDiff = (home.rating - away.rating) / 30;
-  const homeScore = Math.random() < 0.1 ? 0 : Math.min(5, Math.floor(Math.random() * 3) + (skillDiff > 0.35 && Math.random() < 0.3 ? 1 : 0));
-  const awayScore = Math.random() < 0.13 ? 0 : Math.min(4, Math.floor(Math.random() * 2.4) + (skillDiff < -0.5 && Math.random() < 0.35 ? 1 : 0));
-  return { homeScore, awayScore };
 }
 
 function wrapSeason(career) {
@@ -141,17 +149,18 @@ export function playNextMatch(career) {
   for (const otherFixture of career.fixtures.filter(item => item.round === fixture.round && !item.played)) {
     const otherHome = clubById(career, otherFixture.homeId);
     const otherAway = clubById(career, otherFixture.awayId);
-    const score = quickResult(otherHome, otherAway);
-    otherFixture.homeScore = score.homeScore;
-    otherFixture.awayScore = score.awayScore;
+    const simulated = simulateMatch(otherHome, otherAway, null, null);
+    otherFixture.homeScore = simulated.homeScore;
+    otherFixture.awayScore = simulated.awayScore;
     otherFixture.played = true;
+    updatePlayerMatchStats(career, otherFixture, simulated);
     matchIncome(otherHome, true, career);
   }
   const scoreText = `${home.name} ${result.homeScore}–${result.awayScore} ${away.name}`;
   career.lastMatch = {
     fixtureId: fixture.id, week: career.week, homeId: home.id, awayId: away.id,
     homeName: home.name, awayName: away.name, homeScore: result.homeScore, awayScore: result.awayScore,
-    events: result.events, homeStrength: result.homeStrength, awayStrength: result.awayStrength
+    events: result.events, stats: result.stats, homeStrength: result.homeStrength, awayStrength: result.awayStrength
   };
   career.pendingInterview = createInterview(career, result, home, away, isHome);
   career.news.unshift({ id: crypto.randomUUID(), week: career.week, title: scoreText, text: `Rodada ${fixture.round}: ${user.name} enfrentou ${opponent.name}.` });

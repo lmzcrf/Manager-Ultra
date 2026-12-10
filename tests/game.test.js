@@ -5,6 +5,7 @@ import { standings, nextFixture } from "../competitions.js";
 import { transferMarket, signPlayer, sellPlayer, loanPlayer } from "../transfers.js";
 import { careerExport, careerImport } from "../save-system.js";
 import { renderApplication } from "../interface.js";
+import { simulateMatch, updatePlayerMatchStats } from "../match-engine.js";
 
 function playAndAnswerInterview(career) {
   const result = playNextMatch(career);
@@ -146,9 +147,52 @@ test("older career saves receive defaults for newly added board and press system
   const career = newCareer({ clubId: "serra" });
   delete career.boardObjective;
   delete career.pendingInterview;
+  const keeper = career.clubs.find(club => club.id === career.clubId).players.find(player => player.position === "GK");
+  delete keeper.goalkeeping;
+  delete keeper.reflexes;
+  delete keeper.positioning;
+  delete keeper.handling;
+  delete keeper.stats.saves;
   assert.equal(migrateCareer(career), career);
   assert.ok(career.boardObjective.targetPosition > 0);
   assert.equal(career.pendingInterview, null);
+  assert.ok(keeper.goalkeeping > 0);
+  assert.equal(keeper.stats.saves, 0);
+});
+
+test("match engine returns coherent xG, possession, event and player statistics", () => {
+  const career = newCareer({ clubId: "aurora" });
+  const home = career.clubs.find(club => club.id === career.clubId);
+  const away = career.clubs.find(club => club.id !== career.clubId);
+  let totalGoals = 0;
+  let totalXg = 0;
+  const samples = 100;
+  for (let index = 0; index < samples; index++) {
+    const result = simulateMatch(home, away, career.tactics, null);
+    const homeGoals = result.events.filter(event => event.type === "goal" && event.teamId === home.id).length;
+    const awayGoals = result.events.filter(event => event.type === "goal" && event.teamId === away.id).length;
+    assert.equal(result.homeScore, homeGoals);
+    assert.equal(result.awayScore, awayGoals);
+    assert.equal(result.stats.home.possession + result.stats.away.possession, 100);
+    assert.ok(result.stats.home.shotsOnTarget <= result.stats.home.shots);
+    assert.ok(result.stats.away.shotsOnTarget <= result.stats.away.shots);
+    assert.ok(result.stats.home.xG > 0 && result.stats.away.xG > 0);
+    assert.ok(result.events.every((event, eventIndex) => eventIndex === 0 || result.events[eventIndex - 1].minute <= event.minute));
+    for (const [clubId, stats] of [[home.id, result.stats.home], [away.id, result.stats.away]]) {
+      const shots = result.events.filter(event => event.teamId === clubId && ["goal", "save", "shot"].includes(event.type));
+      assert.equal(stats.shots, shots.length);
+      assert.ok(Math.abs(stats.xG - shots.reduce((sum, event) => sum + event.xg, 0)) < 0.000001);
+      assert.equal(stats.shotsOnTarget, shots.filter(event => event.onTarget).length);
+    }
+    assert.equal(Object.keys(result.lineups.home.minutes).length >= 11, true);
+    totalGoals += result.homeScore + result.awayScore;
+    totalXg += result.stats.home.xG + result.stats.away.xG;
+    if (index === 0) updatePlayerMatchStats(career, { homeId: home.id, awayId: away.id }, result);
+  }
+  assert.ok(totalGoals / samples > 1 && totalGoals / samples < 3.8, `average goals: ${totalGoals / samples}`);
+  assert.ok(totalXg / samples > 1.4 && totalXg / samples < 3.4, `average xG: ${totalXg / samples}`);
+  assert.equal(home.players.filter(player => player.stats.apps === 1).length >= 11, true);
+  assert.equal(away.players.filter(player => player.stats.apps === 1).length >= 11, true);
 });
 
 test("press and squad screens expose their actionable management options", () => {

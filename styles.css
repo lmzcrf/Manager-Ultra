@@ -109,6 +109,11 @@ tbody tr:hover { background: #ffffff05; }
 .commentary-item:first-child { border: 0; }
 .commentary-minute { color: var(--accent); font-weight: 800; }
 .commentary-item.goal .commentary-minute, .commentary-item.goal p { color: var(--gold); }
+.commentary-item.card .commentary-minute, .commentary-item.card p { color: #ff9a72; }
+.match-stat { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px; align-items: center; gap: 8px; padding: 9px 0; border-top: 1px solid #ffffff0a; color: var(--muted); font-size: 10px; }
+.match-stat strong { color: var(--text); text-align: center; font-size: 10px; }
+.match-stat-heading { border-top: 0; padding-top: 0; }
+.match-stat-heading strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .field-control { display: grid; gap: 6px; min-width: 0; }
 .field-control.full-width { grid-column: 1 / -1; }
