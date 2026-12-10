@@ -1,0 +1,14 @@
+{
+  "name": "Football Manager Ultimate",
+  "short_name": "FM Ultimate",
+  "description": "Seu clube. Sua carreira. Sua história.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1118",
+  "theme_color": "#0b1118",
+  "orientation": "portrait",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
